@@ -146,6 +146,9 @@ pub struct Ivars {
     looping: Cell<bool>,
     inspector: OnceCell<Retained<NSPanel>>,
     end_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+    tracking: OnceCell<Retained<NSTrackingArea>>,
+    /// AVKit's controls while `mouse_idle` has them faded out.
+    hidden_controls: RefCell<Option<Retained<NSView>>>,
 }
 
 define_class!(
@@ -219,18 +222,13 @@ define_class!(
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
-            self.cancel_idle_timer();
             self.set_title_bar_visible(false);
+            self.mouse_idle();
         }
 
         #[unsafe(method(mvMouseIdle:))]
-        fn mouse_idle(&self, _: Option<&AnyObject>) {
-            if self.is_playing() {
-                self.set_title_bar_visible(false);
-                if self.ivars().window.isKeyWindow() {
-                    NSCursor::setHiddenUntilMouseMoves(true);
-                }
-            }
+        fn on_mouse_idle(&self, _: Option<&AnyObject>) {
+            self.mouse_idle();
         }
     }
 
@@ -394,6 +392,8 @@ impl PlayerController {
             looping: Cell::new(false),
             inspector: OnceCell::new(),
             end_observer: OnceCell::new(),
+            tracking: OnceCell::new(),
+            hidden_controls: RefCell::new(None),
         });
         // SAFETY: NSObject's init has this signature.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -444,8 +444,7 @@ impl PlayerController {
         };
         let _ = ivars.end_observer.set(observer);
 
-        // SAFETY: tracking areas don't retain their owner; this one belongs to the view, which
-        // the controller owns.
+        // SAFETY: tracking areas don't retain their owner, so `shut_down` removes this one.
         let tracking = unsafe {
             NSTrackingArea::initWithRect_options_owner_userInfo(
                 NSTrackingArea::alloc(),
@@ -458,7 +457,10 @@ impl PlayerController {
                 None,
             )
         };
-        ivars.view.addTrackingArea(&tracking);
+        if let Some(frame) = self.frame_view() {
+            frame.addTrackingArea(&tracking);
+            let _ = ivars.tracking.set(tracking);
+        }
     }
 
     fn shut_down(&self) {
@@ -474,6 +476,9 @@ impl PlayerController {
             if let Some(observer) = ivars.end_observer.get() {
                 NSNotificationCenter::defaultCenter().removeObserver(observer.as_ref());
             }
+        }
+        if let (Some(frame), Some(tracking)) = (self.frame_view(), ivars.tracking.get()) {
+            frame.removeTrackingArea(tracking);
         }
         if let Some(panel) = ivars.inspector.get() {
             panel.close();
@@ -646,6 +651,49 @@ impl PlayerController {
 
     fn mouse_active(&self) {
         self.set_title_bar_visible(true);
+        self.show_controls();
+        self.restart_idle_timer();
+    }
+
+    fn mouse_idle(&self) {
+        if !self.is_playing() || self.mouse_is_busy() {
+            // Look again later: playback can start without the mouse moving.
+            self.restart_idle_timer();
+            return;
+        }
+        self.set_title_bar_visible(false);
+        self.hide_controls();
+        let window = &self.ivars().window;
+        let size = window.frame().size;
+        if window.isKeyWindow() && self.mouse_is_in(NSRect::new(NSPoint::ZERO, size)) {
+            NSCursor::setHiddenUntilMouseMoves(true);
+        }
+    }
+
+    /// Whether the mouse is on the title bar, dragging something, or in a popover.
+    fn mouse_is_busy(&self) -> bool {
+        let window = &self.ivars().window;
+        let on_title_bar = !self.is_full_screen()
+            && self
+                .title_bar()
+                .is_some_and(|bar| self.mouse_is_in(bar.frame()));
+        // In full screen the title bar is a child window too, but as wide as its parent.
+        let has_popover = window.childWindows().is_some_and(|children| {
+            children.iter().any(|child| {
+                child.isVisible() && child.frame().size.width < window.frame().size.width
+            })
+        });
+        on_title_bar || has_popover || NSEvent::pressedMouseButtons() != 0
+    }
+
+    /// Whether the mouse is in `area`, given in the window's coordinates.
+    fn mouse_is_in(&self, area: NSRect) -> bool {
+        let mouse = self.ivars().window.mouseLocationOutsideOfEventStream();
+        let (x, y) = (mouse.x - area.origin.x, mouse.y - area.origin.y);
+        (0.0..=area.size.width).contains(&x) && (0.0..=area.size.height).contains(&y)
+    }
+
+    fn restart_idle_timer(&self) {
         self.cancel_idle_timer();
         // SAFETY: `mvMouseIdle:` takes one optional object, and `shut_down` cancels the call.
         unsafe {
@@ -654,7 +702,7 @@ impl PlayerController {
     }
 
     fn cancel_idle_timer(&self) {
-        // SAFETY: only cancels calls that `mouse_active` scheduled on this object.
+        // SAFETY: only cancels calls that `restart_idle_timer` scheduled on this object.
         unsafe {
             NSObject::cancelPreviousPerformRequestsWithTarget_selector_object(
                 self,
@@ -670,19 +718,56 @@ impl PlayerController {
         if !visible && (self.is_full_screen() || ivars.video_size.get().is_none()) {
             return;
         }
-        // The buttons sit in the title bar view, inside a container that also draws its background.
-        // SAFETY: plain getters; the views are only used within this call.
-        let container = unsafe {
-            ivars
-                .window
-                .standardWindowButton(NSWindowButton::CloseButton)
-                .and_then(|button| button.superview())
-                .and_then(|title_bar| title_bar.superview())
-        };
-        if let Some(container) = container {
-            let container: Retained<NSView> = container.animator();
-            container.setAlphaValue(if visible { 1.0 } else { 0.0 });
+        if let Some(bar) = self.title_bar() {
+            bar.animator()
+                .setAlphaValue(if visible { 1.0 } else { 0.0 });
         }
+    }
+
+    /// The whole title bar: the buttons sit in a view inside it, and it draws the background.
+    fn title_bar(&self) -> Option<Retained<NSView>> {
+        let button = self
+            .ivars()
+            .window
+            .standardWindowButton(NSWindowButton::CloseButton)?;
+        // SAFETY: plain getters.
+        unsafe { button.superview()?.superview() }
+    }
+
+    /// The view around both the title bar and the video.
+    fn frame_view(&self) -> Option<Retained<NSView>> {
+        // SAFETY: plain getter.
+        unsafe { self.ivars().view.superview() }
+    }
+
+    /// Fades out AVKit's floating controls. AVKit does this too, but never while the mouse rests
+    /// on them, so they would stay up for the whole movie after a click on one.
+    fn hide_controls(&self) {
+        let ivars = self.ivars();
+        if ivars.video_size.get().is_none() {
+            return;
+        }
+        let Some(controls) = self.floating_controls() else {
+            return;
+        };
+        controls.animator().setAlphaValue(0.0);
+        ivars.hidden_controls.replace(Some(controls));
+    }
+
+    fn show_controls(&self) {
+        if let Some(controls) = self.ivars().hidden_controls.take() {
+            controls.animator().setAlphaValue(1.0);
+        }
+    }
+
+    /// The layer of the player view that holds AVKit's controls. There is no public way to get
+    /// it, so this goes by its class name. If macOS ever renames it, AVKit's own hiding remains.
+    fn floating_controls(&self) -> Option<Retained<NSView>> {
+        let content = self.ivars().view.subviews().firstObject()?;
+        content
+            .subviews()
+            .iter()
+            .find(|layer| layer.class().name() == c"AVEventPassthroughView")
     }
 
     // MARK: Playback
