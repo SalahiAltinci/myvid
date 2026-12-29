@@ -9,8 +9,9 @@ target=$(cargo metadata --format-version 1 --no-deps | plutil -extract target_di
 
 app=dist/MyVid.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
+cp macos/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp "$target/release/myvid" "$app/Contents/MacOS/myvid"
 codesign --force --sign - "$app"
 echo "Built $PWD/$app"

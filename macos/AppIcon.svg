@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- MyVid icon: three video frames in motion, the front one a play button.
+       Run macos/icon.sh after changing this file. -->
+  <defs>
+    <linearGradient id="background" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#3A2A78"/>
+      <stop offset="0.55" stop-color="#1E1748"/>
+      <stop offset="1" stop-color="#100C2B"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="560" cy="540" r="430">
+      <stop offset="0" stop-color="#FF5C7A" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#FF5C7A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="0.4" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.10"/>
+    </linearGradient>
+    <!-- The back frames darken to the right, as if the next frame cast a shadow on them. -->
+    <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="270" y1="0" x2="350" y2="0">
+      <stop offset="0.45" stop-color="#8468FF"/>
+      <stop offset="1" stop-color="#3A1F9E"/>
+    </linearGradient>
+    <linearGradient id="middle" gradientUnits="userSpaceOnUse" x1="345" y1="0" x2="428" y2="0">
+      <stop offset="0.45" stop-color="#E36BE6"/>
+      <stop offset="1" stop-color="#7D1C9C"/>
+    </linearGradient>
+    <linearGradient id="front" gradientUnits="userSpaceOnUse" x1="440" y1="290" x2="700" y2="730">
+      <stop offset="0" stop-color="#FFD166"/>
+      <stop offset="0.5" stop-color="#FF7A5C"/>
+      <stop offset="1" stop-color="#F23A86"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#background)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="url(#rim)" stroke-width="6"/>
+
+  <!-- The wide round-joined strokes give the triangles their soft corners. -->
+  <g stroke-width="76" stroke-linejoin="round">
+    <path d="M308 363 L566 512 L308 661 Z" fill="url(#back)" stroke="url(#back)"/>
+    <path d="M383.5 348.3 L667 512 L383.5 675.7 Z" fill="url(#middle)" stroke="url(#middle)"/>
+    <path d="M462 331.9 L774 512 L462 692.1 Z" fill="url(#front)" stroke="url(#front)"/>
+  </g>
+</svg>

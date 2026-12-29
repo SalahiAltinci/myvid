@@ -1,3 +1,5 @@
+<img src="macos/AppIcon.svg" width="128" alt="MyVid icon">
+
 # MyVid
 
 A QuickTime-style video player for macOS, written in Rust. It uses AVFoundation and AVKit, the
@@ -35,3 +37,4 @@ Or without a bundle: `cargo run --release -- movie.mp4`. The Rust version is pin
 - `src/menu.rs`: the menu bar
 - `src/inspector.rs`: the Movie Inspector
 - `src/layout.rs`, `src/format.rs`: sizing and text formatting, with unit tests
+- `macos/`: the app bundle and its icon. Run `macos/icon.sh` after changing `AppIcon.svg`
