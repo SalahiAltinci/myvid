@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.101"
 description = "A QuickTime-style video player for macOS"
+license = "MIT"
 publish = false
 
 [dependencies]
